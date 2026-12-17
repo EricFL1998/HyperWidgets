@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(hyos_widget LANGUAGES CXX)
+
+add_library(hyos_widget SHARED native_entry.cpp loaded_image.cpp)
+target_compile_features(hyos_widget PRIVATE cxx_std_17)
+target_compile_options(hyos_widget PRIVATE -Wall -Wextra -Werror -fvisibility=hidden -fno-exceptions -fno-rtti -mbranch-protection=standard)
+set(exports_map "${CMAKE_CURRENT_SOURCE_DIR}/exports.map")
+set_property(TARGET hyos_widget APPEND PROPERTY LINK_DEPENDS "${exports_map}")
+target_link_options(hyos_widget PRIVATE "-Wl,--version-script=${exports_map}" -Wl,-z,max-page-size=16384 -Wl,-z,now)
+target_link_libraries(hyos_widget PRIVATE log dl)

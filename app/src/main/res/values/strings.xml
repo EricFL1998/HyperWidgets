@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小米小组件增强</string>
+    <string name="module_description">HyperOS Rust 桌面与智能助理负一屏的小组件增强（LSPosed API 102）</string>
+</resources>
