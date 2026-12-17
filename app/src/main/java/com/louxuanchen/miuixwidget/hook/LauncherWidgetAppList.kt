@@ -12,7 +12,7 @@ internal object LauncherWidgetAppList {
         module: XposedModule,
         loader: ClassLoader,
         isWidgetList: (Activity) -> Boolean,
-        collect: (Activity, String?, Int?) -> List<AssistantWidgetCandidate>,
+        collect: (Activity) -> List<AssistantWidgetCandidate>,
         openDetails: (Any, String, Boolean) -> Boolean,
     ) {
         val fragmentType = loader.loadClass("$APP.picker.business.list.fragment.PickerAppListFragment")
@@ -26,7 +26,7 @@ internal object LauncherWidgetAppList {
         val catalogs = WeakHashMap<Any, Map<String, List<AssistantWidgetCandidate>>>()
 
         fun catalog(fragment: Any, activity: Activity) = catalogs.getOrPut(fragment) {
-            collect(activity, null, null).groupBy { it.info.provider.packageName }
+            collect(activity).groupBy { it.info.provider.packageName }
         }
 
         fun render(fragment: Any, activity: Activity, original: List<*>): List<*> {

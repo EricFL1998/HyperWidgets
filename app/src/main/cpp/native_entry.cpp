@@ -29,22 +29,10 @@ constexpr char kBundleSchema[] = "libhyper_os_schema_public.so";
 constexpr char kSpawner[] = "/system_ext/bin/hyos_spawner";
 constexpr char kLauncherProcess[] = "com.miui.home";
 
-struct CallSite {
-    uintptr_t call;
-    uint32_t instructions[6];
-};
-
-constexpr CallSite kCallSites[] = {
-    {0x708bcc, {0x91233021, 0xaa1303e0, 0x52800142, 0x941db709, 0x53082008, 0x7200001f}},
-    {0x73d0b8, {0x91233021, 0x52800142, 0xaa0003fb, 0x941ce5ce, 0x53082008, 0x7200001f}},
-    {0x73d148, {0x528001a2, 0x1a8813e8, 0xb90553e8, 0x941ce5aa, 0x52802028, 0xf0ffd6a1}},
-    {0x73d178, {0xaa1b03e0, 0x12000108, 0x39156fe8, 0x941ce59e, 0x53082008, 0x7200001f}},
-    {0x84e400, {0xf85e83a2, 0xf94002e0, 0xaa1503e1, 0x9418a0fc, 0x53082009, 0x52800048}},
-};
-
 pthread_mutex_t install_lock = PTHREAD_MUTEX_INITIALIZER;
 bool attempted = false;
 uintptr_t launcher_base = 0;
+const widget::LauncherProfile* launcher_profile = nullptr;
 uintptr_t guarded_pages[2]{};
 std::atomic<BundleGetter> original_get_boolean{nullptr};
 BundleGetter get_i32 = nullptr;
@@ -77,12 +65,20 @@ bool IsLauncherProcess() {
     return size == sizeof(name) && std::memcmp(name, kLauncherProcess, sizeof(name)) == 0;
 }
 
-bool MatchesLauncherProfile(const LoadedImage& image) {
-    for (const auto& site : kCallSites) {
-        const auto* code = image.At(image.base + site.call - 12, sizeof(site.instructions), PF_R | PF_X);
-        if (code == nullptr || std::memcmp(code, site.instructions, sizeof(site.instructions)) != 0) return false;
+const widget::LauncherProfile* FindLauncherProfile(const LoadedImage& image, void** boolean_slot) {
+    for (const auto& profile : widget::kLauncherProfiles) {
+        if (reinterpret_cast<uintptr_t>(boolean_slot) != image.base + profile.boolean_slot) continue;
+        bool matches = true;
+        for (const auto& site : profile.sites) {
+            const auto* code = image.At(image.base + site.call - 12, sizeof(site.instructions), PF_R | PF_X);
+            if (code == nullptr || std::memcmp(code, site.instructions, sizeof(site.instructions)) != 0) {
+                matches = false;
+                break;
+            }
+        }
+        if (matches) return &profile;
     }
-    return true;
+    return nullptr;
 }
 
 void* ReadSlot(void** slot) {
@@ -124,8 +120,8 @@ __attribute__((noinline)) uint64_t ReadWidgetBoolean(const void* bundle, const c
         __builtin_extract_return_addr(__builtin_return_address(0)));
     if (caller < launcher_base + 4 || (length != 10 && length != 13 && length != 21)) return original;
     const auto call = caller - launcher_base - 4;
-    const std::string_view key{name, length};
-    if (widget::FeatureAt(call, key) == 0) return original;
+    const auto feature = widget::FeatureAt(*launcher_profile, call, std::string_view{name, length});
+    if (feature == 0) return original;
 
     const uint64_t raw_policy = get_i32(bundle, widget::kPolicyKey.data(), widget::kPolicyKey.size());
     const auto policy = (raw_policy & 1) == 0 ? static_cast<uint32_t>(raw_policy >> 32) : 0;
@@ -133,7 +129,7 @@ __attribute__((noinline)) uint64_t ReadWidgetBoolean(const void* bundle, const c
     if (received && !policy_seen.test_and_set(std::memory_order_relaxed)) {
         __android_log_print(ANDROID_LOG_INFO, kLogTag, "Launcher received widget policy from the bridge");
     }
-    const auto result = widget::ResolveBoolean(call, key, policy, original);
+    const auto result = widget::ResolveBoolean(feature, policy, original);
     if (policy_reads_logged.load(std::memory_order_relaxed) < 24 &&
         policy_reads_logged.fetch_add(1, std::memory_order_relaxed) < 24) {
         __android_log_print(ANDROID_LOG_INFO, kLogTag,
@@ -146,15 +142,15 @@ __attribute__((noinline)) uint64_t ReadWidgetBoolean(const void* bundle, const c
 }
 
 bool InstallHooks(const LoadedImage& image, const LoadedImage& runtime) {
-    if (!MatchesLauncherProfile(image)) {
-        __android_log_print(ANDROID_LOG_WARN, kLogTag, "Unrecognized launcher widget call sites");
+    auto** boolean_slot = image.PltSlot("Bundle_get_boolean");
+    const auto* profile = FindLauncherProfile(image, boolean_slot);
+    if (profile == nullptr) {
+        __android_log_print(ANDROID_LOG_WARN, kLogTag, "Unrecognized launcher widget profile");
         return false;
     }
-    auto** boolean_slot = image.PltSlot("Bundle_get_boolean");
     auto* boolean_getter = ReadSlot(boolean_slot);
     auto* int_getter = ReadSlot(image.PltSlot("Bundle_get_i32"));
-    if (reinterpret_cast<uintptr_t>(boolean_slot) != image.base + 0xf8cc38 ||
-        !image.InRelro(boolean_slot) || !BelongsTo(boolean_getter, kBundleSchema) ||
+    if (!image.InRelro(boolean_slot) || !BelongsTo(boolean_getter, kBundleSchema) ||
         !BelongsTo(int_getter, kBundleSchema)) {
         __android_log_print(ANDROID_LOG_WARN, kLogTag, "Launcher Bundle bindings do not match the profile");
         return false;
@@ -168,6 +164,7 @@ bool InstallHooks(const LoadedImage& image, const LoadedImage& runtime) {
     }
 
     launcher_base = image.base;
+    launcher_profile = profile;
     original_get_boolean = reinterpret_cast<BundleGetter>(boolean_getter);
     get_i32 = reinterpret_cast<BundleGetter>(int_getter);
     original_madvise = reinterpret_cast<Madvise>(madvise);
@@ -201,7 +198,7 @@ void TryInstall() {
     if (!attempted && FindLoadedImage(kLauncher, image) && FindLoadedImage(kRuntime, runtime)) {
         attempted = true;
         if (InstallHooks(image, runtime)) {
-            __android_log_print(ANDROID_LOG_INFO, kLogTag, "Launcher widget native hook installed");
+            __android_log_print(ANDROID_LOG_INFO, kLogTag, "Launcher widget native hook installed for %s", launcher_profile->version);
         }
     }
     pthread_mutex_unlock(&install_lock);

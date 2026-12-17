@@ -14,7 +14,7 @@ import com.louxuanchen.miuixwidget.hook.PersonalAssistantHooks.WIDGET_ITEM
 import io.github.libxposed.api.XposedModule
 
 internal object AssistantWidgetSizing {
-    fun install(module: XposedModule, loader: ClassLoader, isStandardItem: (Any?) -> Boolean) {
+    fun install(module: XposedModule, loader: ClassLoader, version: AssistantVersion, isStandardItem: (Any?) -> Boolean) {
         val host = loader.loadClass("$APP.core.view.WidgetHostView")
         val item = loader.loadClass(ITEM)
         val widgetItem = loader.loadClass(WIDGET_ITEM)
@@ -39,7 +39,7 @@ internal object AssistantWidgetSizing {
             result
         }
 
-        val compat = loader.loadClass("$APP.utils.e1")
+        val compat = loader.loadClass("$APP.utils.${version.widgetCompat}")
         val initial = compat.getMethod("b", Context::class.java, widgetItem)
         module.hook(initial).setId("assistant_widget_initial_size").intercept { chain ->
             val options = chain.proceed() as? Bundle

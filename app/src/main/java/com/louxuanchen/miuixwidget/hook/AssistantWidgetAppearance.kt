@@ -22,7 +22,7 @@ internal object AssistantWidgetAppearance {
         }
     }
 
-    fun install(module: XposedModule, loader: ClassLoader, config: HookConfig) {
+    fun install(module: XposedModule, loader: ClassLoader, config: HookConfig, version: AssistantVersion) {
         val widgetItem = loader.loadClass(WIDGET_ITEM)
         val item = loader.loadClass(ITEM)
         val host = loader.loadClass("$APP.core.view.WidgetHostView")
@@ -38,7 +38,7 @@ internal object AssistantWidgetAppearance {
             return config.isPackageEnabled(component.packageName, assistant = true)
         }
 
-        runCatching { AssistantWidgetSizing.install(module, loader, ::eligible) }
+        runCatching { AssistantWidgetSizing.install(module, loader, version, ::eligible) }
             .onFailure { HookLog.w("Assistant widget sizing hook unavailable", it) }
 
         module.hook(parse).setId("assistant_widget_material").intercept { chain ->

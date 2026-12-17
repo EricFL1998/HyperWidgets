@@ -22,6 +22,7 @@ internal object StackWidgetAppList {
     fun install(
         module: XposedModule,
         loader: ClassLoader,
+        version: AssistantVersion,
         collect: (Activity) -> List<AssistantWidgetCandidate>,
         openDetails: (Any, String, Boolean) -> Boolean,
     ) {
@@ -49,7 +50,8 @@ internal object StackWidgetAppList {
         val getPackage = getExpanded.returnType.getMethod("getAppPackage")
         val convertApps = model.getDeclaredMethod("displayAppDataToSearchEntity", List::class.java).apply { isAccessible = true }
         val base = loader.loadClass("$APP.picker.fragment.BasicFragment")
-        val navigateApp = loader.loadClass("$APP.picker.util.s").getDeclaredMethod("b", Context::class.java, base,
+        val navigateApp = loader.loadClass("$APP.picker.util.${version.pickerNavigator}")
+            .getDeclaredMethod("b", Context::class.java, base,
             String::class.java, String::class.java, Int::class.javaPrimitiveType)
         val rows = WidgetAppRows(loader)
         val pages = Collections.synchronizedMap(WeakHashMap<Any, Page>())

@@ -12,7 +12,7 @@ import java.util.Collections
 import java.util.UUID
 import java.util.WeakHashMap
 
-internal class NativeWidgetDetails(loader: ClassLoader) {
+internal class NativeWidgetDetails(loader: ClassLoader, version: AssistantVersion) {
     private val base = loader.loadClass("$APP.picker.fragment.BasicFragment")
     private val navigator = base.getMethod("getFragmentNavigator")
     private val navigate = navigator.returnType.getMethod("e", base, Bundle::class.java)
@@ -37,6 +37,8 @@ internal class NativeWidgetDetails(loader: ClassLoader) {
     private val newWrapper = wrapper.getConstructor(List::class.java, string, string, string, int, string)
     private val setLocalAppIcon = wrapper.getMethod("setLocalAppIcon", Drawable::class.java)
     private val getRows = wrapper.getMethod("getPickerDetailResponses")
+    private val getRowPackage = response.getMethod("getAppPackage")
+    private val getRowAppName = response.getMethod("getAppName")
     private val copyWrapper = wrapper.getDeclaredMethod("copy\$default", wrapper, List::class.java,
         string, string, string, int, string, string, string, string, string,
         loader.loadClass("$DETAIL.bean.PickerDetailTipStr"), ArrayList::class.java, bool, int,
@@ -48,7 +50,7 @@ internal class NativeWidgetDetails(loader: ClassLoader) {
     private val success = model.getDeclaredMethod("requestPickerDetailDataSuccess", wrapper, bool).apply { isAccessible = true }
     private val loadStatus = loader.loadClass("$APP.base.viewmodel.a")
     private val loadFailures = listOf("a", "b", "c").map { "${loadStatus.name}\$$it" }.toSet()
-    private val glide = loader.loadClass("f7.f")
+    private val glide = loader.loadClass(version.previewLoader)
     private val glideModel = glide.getDeclaredMethod("p", Context::class.java, Any::class.java,
         int, int, int, Float::class.javaPrimitiveType)
     private val detailUtil = loader.loadClass("$DETAIL.utils.PickerDetailUtil")
@@ -60,7 +62,7 @@ internal class NativeWidgetDetails(loader: ClassLoader) {
     private val requests = WeakHashMap<Any, Request>()
     private val previews = Collections.synchronizedMap(WeakHashMap<String, Preview>())
 
-    private class Request(val includeCatalog: Boolean, val local: Any)
+    private class Request(val packageName: String, val includeCatalog: Boolean, val local: Any)
     private class Preview(val candidate: AssistantWidgetCandidate, var bitmap: Bitmap? = null)
 
     fun open(fragment: Any, packageName: String, includeCatalog: Boolean): Boolean {
@@ -82,12 +84,14 @@ internal class NativeWidgetDetails(loader: ClassLoader) {
                     val viewModel = getModel.invoke(fragment) ?: return@runCatching
                     requests.remove(viewModel)
                     val args = chain.args[0] as? Bundle ?: return@runCatching
-                    if (!args.getBoolean(LOCAL_WIDGETS)) return@runCatching
-                    val pkg = args.getString("appPackage") ?: return@runCatching
+                    val marked = args.getBoolean(LOCAL_WIDGETS)
+                    val appPage = args.getString("type") == "3" && args.getString("implUniqueCode").isNullOrEmpty()
+                    if (!marked && !appPage) return@runCatching
+                    val pkg = args.getString("appPackage")?.takeIf { '.' in it } ?: return@runCatching
                     val activity = getPickerActivity.invoke(fragment) as? Activity ?: return@runCatching
                     val candidates = collect(activity, pkg)
                     if (candidates.isEmpty()) return@runCatching
-                    requests[viewModel] = Request(args.getBoolean(INCLUDE_CATALOG), localData(activity, pkg, candidates))
+                    requests[viewModel] = Request(pkg, !marked || args.getBoolean(INCLUDE_CATALOG), localData(activity, pkg, candidates))
                     HookLog.i("Native widget detail: $pkg, source=${getOpenSource.invoke(fragment)}, local=${candidates.size}")
                 }.onFailure { HookLog.w("Unable to prepare Android widget detail", it) }
                 result
@@ -104,14 +108,19 @@ internal class NativeWidgetDetails(loader: ClassLoader) {
             val request = requests[chain.thisObject]
             val official = chain.args[0]
             val data = if (request == null || official == null || official === request.local) null else runCatching {
-                val originalRows = getRows.invoke(official) as List<*>
+                val returnedRows = (getRows.invoke(official) as List<*>).filterNotNull()
+                val originalRows = returnedRows.filterNot { row ->
+                    getWidget.invoke(row) != null && getRowAppName.invoke(row) == request.packageName &&
+                        getRowPackage.invoke(row) != request.packageName
+                }
                 val providers = originalRows.mapNotNull { row ->
                     getWidget.invoke(row)?.let { getProvider.invoke(it) }
                 }.toSet()
                 val extra = (getRows.invoke(request.local) as List<*>).filter { row ->
                     getProvider.invoke(getWidget.invoke(row)) !in providers
                 }
-                if (originalRows.isEmpty()) request.local else if (extra.isEmpty()) official else
+                if (originalRows.isEmpty()) request.local
+                else if (extra.isEmpty() && originalRows.size == returnedRows.size) official else
                     copyWrapper.invoke(null, official, originalRows + extra, null, null, null, 0,
                         null, null, null, null, null, null, null, false, 0, null, false, null, false, false, -2, null)
             }.onFailure { HookLog.w("Unable to merge Android widgets with the HyperOS catalog", it) }.getOrNull()

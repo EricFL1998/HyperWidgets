@@ -9,7 +9,6 @@ import io.github.libxposed.api.XposedModule
 
 internal object PersonalAssistantHooks {
     const val APP = ConfigKeys.ASSISTANT_PACKAGE
-    private const val SUPPORTED_VERSION = 2541910L
     const val ITEM = "$APP.widget.entity.ItemInfo"
     const val WIDGET_ITEM = "$APP.widget.iteminfo.AppWidgetItemInfo"
 
@@ -19,11 +18,12 @@ internal object PersonalAssistantHooks {
             val application = chain.thisObject as Application
             try {
                 val version = application.packageManager.getPackageInfo(APP, 0).longVersionCode
-                if (version == SUPPORTED_VERSION) {
-                    runCatching { AssistantWidgetPicker.install(module, loader, config) }
-                        .onSuccess { HookLog.i("Personal Assistant widget picker installed") }
+                val compatibility = AssistantVersion.entries.firstOrNull { it.code == version }
+                if (compatibility != null) {
+                    runCatching { AssistantWidgetPicker.install(module, loader, config, compatibility) }
+                        .onSuccess { HookLog.i("Personal Assistant widget picker installed for $version") }
                         .onFailure { HookLog.w("Assistant picker hook unavailable", it) }
-                    runCatching { AssistantWidgetAppearance.install(module, loader, config) }
+                    runCatching { AssistantWidgetAppearance.install(module, loader, config, compatibility) }
                         .onFailure { HookLog.w("Assistant appearance hooks unavailable", it) }
                 } else {
                     HookUtils.logInfo(module, "Unsupported Personal Assistant version $version")
