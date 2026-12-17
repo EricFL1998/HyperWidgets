@@ -15,11 +15,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.louxuanchen.miuixwidget"
+        applicationId = "io.github.ericfl1998.hyperwidgets"
         minSdk = 35
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.3.11"
+        versionCode = 17
+        versionName = "1.3.12"
         ndk {
             abiFilters += "arm64-v8a"
         }

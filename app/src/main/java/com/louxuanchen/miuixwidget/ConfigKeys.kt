@@ -1,7 +1,7 @@
 package com.louxuanchen.miuixwidget
 
 object ConfigKeys {
-    const val MODULE_PACKAGE = "com.louxuanchen.miuixwidget"
+    const val MODULE_PACKAGE = "io.github.ericfl1998.hyperwidgets"
 
     const val PREFS_NAME = "config"
 
