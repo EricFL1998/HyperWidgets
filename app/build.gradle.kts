@@ -18,8 +18,8 @@ android {
         applicationId = "io.github.ericfl1998.hyperwidgets"
         minSdk = 35
         targetSdk = 36
-        versionCode = 19
-        versionName = "1.3.14"
+        versionCode = 20
+        versionName = "1.3.15"
         ndk {
             abiFilters += "arm64-v8a"
         }
